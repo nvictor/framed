@@ -145,20 +145,31 @@ final class FramedMenuModel: ObservableObject {
             : "Accessibility access is required."
     }
 
-    func openAccessibilitySettings() {
-        let granted = resizer.requestAccessibilityPermission()
-        hasAccessibilityPermission = granted
+    /// Where System Settings lists the Accessibility permission. macOS 27
+    /// renamed the pane.
+    var accessibilitySettingsPath: String {
+        if #available(macOS 27, *) {
+            return "Privacy & Security > Device Control and Data Access"
+        }
 
-        if granted {
-            updateStatus(using: "Accessibility access is enabled.", resetOnSuccess: false)
-            return
+        return "Privacy & Security > Accessibility"
+    }
+
+    /// Always opens the pane, so access can be reviewed or reset even when
+    /// it is already granted.
+    func openAccessibilitySettings() {
+        if !resizer.accessibilityPermissionGranted() {
+            hasAccessibilityPermission = resizer.requestAccessibilityPermission()
+
+            if !hasAccessibilityPermission {
+                updateStatus(using: "Grant Accessibility access, then relaunch Framed.", resetOnSuccess: false)
+            }
         }
 
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else {
             return
         }
 
-        updateStatus(using: "Grant Accessibility access, then relaunch Framed.", resetOnSuccess: false)
         NSWorkspace.shared.open(url)
     }
 

@@ -67,10 +67,8 @@ struct FramedPopoverView: View {
                     model.refreshVisibleWindows()
                 }
 
-                if !model.hasAccessibilityPermission {
-                    Button("Open Accessibility Settings") {
-                        model.openAccessibilitySettings()
-                    }
+                Button("Accessibility Settings...") {
+                    model.openAccessibilitySettings()
                 }
 
                 Divider()
@@ -112,7 +110,9 @@ struct FramedPopoverView: View {
                     }
                 }
             }
-            .frame(maxHeight: 190)
+            // A scroll view has no height of its own, so set one: the popover
+            // window must not squeeze it.
+            .frame(height: min(CGFloat(model.visibleWindowGroups.count) * 34 - 2, 168))
             .scrollBounceBehavior(.basedOnSize)
         }
     }
@@ -123,9 +123,15 @@ struct FramedPopoverView: View {
                 Button {
                     model.openAccessibilitySettings()
                 } label: {
-                    Label("Accessibility access is required", systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout)
-                        .frame(maxWidth: .infinity)
+                    VStack(spacing: 2) {
+                        Label("Accessibility access is required", systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout)
+                        Text(model.accessibilitySettingsPath)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.orange)
@@ -253,12 +259,27 @@ private struct DisplayPreviewView: View {
     let preview: DisplayPreview
     let label: String
 
-    private var displayAspect: CGFloat {
-        guard preview.displaySize.width > 0, preview.displaySize.height > 0 else {
-            return 16.0 / 10.0
-        }
+    // Explicit sizes: the menu bar window does not reliably give flexible
+    // views any height.
+    private static let maxScreenSize = CGSize(width: 288, height: 160)
+    private static let menuBarHeight: CGFloat = 9
+    private static let inset: CGFloat = 4
 
-        return preview.displaySize.width / preview.displaySize.height
+    private var screenSize: CGSize {
+        let display = preview.displaySize
+        let aspect = display.width > 0 && display.height > 0 ? display.width / display.height : 16.0 / 10.0
+        let width = min(Self.maxScreenSize.width, Self.maxScreenSize.height * aspect)
+
+        return CGSize(width: width, height: width / aspect)
+    }
+
+    private var windowSize: CGSize {
+        let fraction = preview.windowFraction
+
+        return CGSize(
+            width: max(8, (screenSize.width - Self.inset * 2) * fraction.width),
+            height: max(8, (screenSize.height - Self.inset * 2) * fraction.height)
+        )
     }
 
     var body: some View {
@@ -273,47 +294,40 @@ private struct DisplayPreviewView: View {
                     Spacer()
                 }
                 .padding(.horizontal, 6)
-                .frame(height: 9)
+                .frame(height: Self.menuBarHeight)
                 .background(Color.white.opacity(0.12))
 
-                GeometryReader { proxy in
-                    let fraction = preview.windowFraction
-                    let width = max(8, proxy.size.width * fraction.width)
-                    let height = max(8, proxy.size.height * fraction.height)
-
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(Color.accentColor.opacity(0.35))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .strokeBorder(Color.accentColor, lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.35))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(Color.accentColor, lineWidth: 1.5)
+                    }
+                    .overlay {
+                        if windowSize.width >= 34, windowSize.height >= 16 {
+                            Text(label)
+                                .font(.caption.weight(.medium))
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
                         }
-                        .overlay {
-                            if width >= 34, height >= 16 {
-                                Text(label)
-                                    .font(.caption.weight(.medium))
-                                    .monospacedDigit()
-                                    .foregroundStyle(.white)
-                            }
-                        }
-                        .frame(width: width, height: height)
-                        .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
-                        .animation(.snappy(duration: 0.25), value: preview)
-                }
-                .padding(4)
-                .aspectRatio(displayAspect, contentMode: .fit)
+                    }
+                    .frame(width: windowSize.width, height: windowSize.height)
+                    .frame(width: screenSize.width, height: screenSize.height)
+                    .animation(.snappy(duration: 0.25), value: preview)
             }
+            .frame(width: screenSize.width)
             .background(Color(white: 0.2))
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.15), lineWidth: 1)
             }
-            .frame(maxWidth: .infinity, maxHeight: 190)
 
             Text("Display preview")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Display preview, \(label)")
     }
