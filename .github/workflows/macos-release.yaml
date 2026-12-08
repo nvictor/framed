@@ -198,18 +198,6 @@ jobs:
           git commit -m "Publish $APP $VERSION"
           git push origin main
 
-      # Temporary: copies up to 0.0.28 still read the feed in this repo. Delete
-      # this step after one release, so that release stays "latest" here.
-      - name: Publish bridge appcast to the old feed
-        if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" build/sparkle-updates/appcast.xml \
-            --title "$GITHUB_REF_NAME" \
-            --notes "Updates have moved to nvictor/macos-releases." \
-            --latest
-
       - name: Upload DMG as workflow artifact
         if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
