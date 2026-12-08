@@ -1,5 +1,6 @@
 # Plan
 
+- [ ] Why isn't Framed using `nvictor/macos-releases`?
 - [ ] Confirm that no workflow references `FRAMED_PROVISIONING_PROFILE`.
 - [ ] Confirm that the most recent release ran after the workflow stopped referencing the secret.
 - [ ] Delete the `FRAMED_PROVISIONING_PROFILE` secret from `nvictor/framed` after both checks pass.
