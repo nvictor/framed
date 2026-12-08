@@ -18,6 +18,33 @@ final class FramedMenuModel: ObservableObject {
     private let selectedWidthRatioKey = "selectedScreenWidthRatioPreset"
     private var resetTask: Task<Void, Never>?
     private var permissionPollTask: Task<Void, Never>?
+    private var activationObserver: NSObjectProtocol?
+    /// The last app the user was in before opening Framed, used to preselect
+    /// its group.
+    private var lastExternalAppPID: pid_t?
+
+    static let idleStatusMessage = ""
+
+    var selectedGroup: VisibleWindowGroup? {
+        visibleWindowGroups.first { $0.id == selectedGroupID }
+    }
+
+    var displayPreview: DisplayPreview {
+        let windowFrame = selectedGroup?.windows.first?.frame
+        let screens = NSScreen.screens.map { (frame: $0.frame, visibleFrame: $0.visibleFrame) }
+        let visibleArea = windowFrame.flatMap {
+            WindowResizeMath.visibleArea(containing: $0, screens: screens)
+        } ?? (NSScreen.main ?? NSScreen.screens.first).map {
+            CGRect(origin: .zero, size: $0.visibleFrame.size)
+        } ?? CGRect(x: 0, y: 0, width: 1600, height: 1000)
+
+        return DisplayPreview.make(
+            windowFrame: windowFrame,
+            visibleArea: visibleArea,
+            preset: selectedPreset,
+            widthRatio: selectedWidthRatio?.ratio
+        )
+    }
 
     init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
@@ -31,13 +58,18 @@ final class FramedMenuModel: ObservableObject {
         self.hasAccessibilityPermission = resizer.accessibilityPermissionGranted()
         self.visibleWindowGroups = VisibleWindowGroup.groups(from: initialWindows)
         self.selectedGroupID = nil
-        self.statusMessage = "Choose a ratio, then choose an application group."
+        self.statusMessage = Self.idleStatusMessage
 
         logRuntimeIdentity()
         startPermissionPolling()
+        startTrackingFrontmostApp()
+        selectDefaultGroupIfNeeded()
     }
 
     deinit {
+        if let activationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
+        }
         resetTask?.cancel()
         permissionPollTask?.cancel()
     }
@@ -64,6 +96,17 @@ final class FramedMenuModel: ObservableObject {
         if let selectedGroupID, !visibleWindowGroups.contains(where: { $0.id == selectedGroupID }) {
             self.selectedGroupID = nil
         }
+
+        selectDefaultGroupIfNeeded()
+    }
+
+    func selectGroup(_ group: VisibleWindowGroup) {
+        selectedGroupID = group.id
+    }
+
+    func applyToSelectedGroup() {
+        guard let selectedGroup else { return }
+        apply(to: selectedGroup)
     }
 
     func apply(to group: VisibleWindowGroup) {
@@ -129,7 +172,39 @@ final class FramedMenuModel: ObservableObject {
 
         resetTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
-            statusMessage = "Choose a ratio, then choose an application group."
+            statusMessage = Self.idleStatusMessage
+        }
+    }
+
+    private func selectDefaultGroupIfNeeded() {
+        guard selectedGroupID == nil else { return }
+
+        let frontmostGroup = visibleWindowGroups.first { $0.pid == lastExternalAppPID }
+        selectedGroupID = (frontmostGroup ?? visibleWindowGroups.first)?.id
+    }
+
+    private func startTrackingFrontmostApp() {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+
+        if let frontmost = NSWorkspace.shared.frontmostApplication, frontmost.processIdentifier != ownPID {
+            lastExternalAppPID = frontmost.processIdentifier
+        }
+
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app.processIdentifier != ownPID
+            else {
+                return
+            }
+
+            let pid = app.processIdentifier
+            MainActor.assumeIsolated {
+                self?.lastExternalAppPID = pid
+            }
         }
     }
 

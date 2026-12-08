@@ -14,8 +14,8 @@ struct FramedApp: App {
 
     var body: some Scene {
         MenuBarExtra("Framed", systemImage: "aspectratio") {
-            FramedMenuView(model: model, updater: updater)
+            FramedPopoverView(model: model, updater: updater)
         }
-        .menuBarExtraStyle(.menu)
+        .menuBarExtraStyle(.window)
     }
 }

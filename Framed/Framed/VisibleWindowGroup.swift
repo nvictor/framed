@@ -8,6 +8,12 @@ struct VisibleWindowGroup: Identifiable, Equatable {
 
     var windowCount: Int { windows.count }
 
+    var pid: pid_t? { windows.first?.pid }
+
+    var windowCountLabel: String {
+        "\(windowCount) \(windowCount == 1 ? "window" : "windows")"
+    }
+
     var menuDisplayName: String {
         "\(ownerName) - \(windowCount) \(windowCount == 1 ? "window" : "windows")"
     }
