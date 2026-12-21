@@ -65,7 +65,7 @@ struct WindowResizer {
         ensureAccessibilityPermission(prompt: true)
     }
 
-    func resize(_ visibleWindow: VisibleWindow?, to preset: AspectRatioPreset, widthRatio: CGFloat? = nil) -> ResizeResult {
+    func resize(_ visibleWindow: VisibleWindow?, to preset: AspectRatioPreset, widthRatio: CGFloat) -> ResizeResult {
         guard let visibleWindow else {
             log("Resize aborted: no window selected.")
             return .noWindowSelected
@@ -84,7 +84,7 @@ struct WindowResizer {
     /// claimed at most once and that windows which would land on top of each
     /// other are fanned out instead. Each outcome carries the on-screen frame
     /// where pass/fail feedback should be drawn.
-    func resize(group windows: [VisibleWindow], to preset: AspectRatioPreset, widthRatio: CGFloat?) -> [WindowResizeOutcome] {
+    func resize(group windows: [VisibleWindow], to preset: AspectRatioPreset, widthRatio: CGFloat) -> [WindowResizeOutcome] {
         var consumed: [AXUIElement] = []
         var placed: [CGRect] = []
         var outcomes: [WindowResizeOutcome] = []
@@ -120,7 +120,7 @@ struct WindowResizer {
     private func performResize(
         _ visibleWindow: VisibleWindow,
         to preset: AspectRatioPreset,
-        widthRatio: CGFloat?,
+        widthRatio: CGFloat,
         excluding consumedWindows: [AXUIElement],
         placedFrames: [CGRect]
     ) -> (result: ResizeResult, matchedWindow: AXUIElement?, drawFrame: CGRect) {
@@ -158,12 +158,9 @@ struct WindowResizer {
 
         let targetVisibleArea = visibleArea(for: visibleWindow.frame)
         let resizedFrame: CGRect
-        if let widthRatio, let targetVisibleArea {
+        if let targetVisibleArea {
             resizedFrame = WindowResizeMath.resizedFrameForWidthRatio(frame, preset: preset, widthRatio: widthRatio, visibleArea: targetVisibleArea)
             log("Using visible area \(targetVisibleArea.debugSummary) with width ratio \(widthRatio) for \(visibleWindow.displayName).")
-        } else if let targetVisibleArea {
-            resizedFrame = WindowResizeMath.resizedFrameFittingVisibleArea(frame, preset: preset, visibleArea: targetVisibleArea)
-            log("Using visible area \(targetVisibleArea.debugSummary) for \(visibleWindow.displayName).")
         } else {
             resizedFrame = WindowResizeMath.resizedFrameKeepingWidthCentered(frame, preset: preset)
             log("No containing screen found for \(visibleWindow.displayName); falling back to unconstrained resize.")
@@ -186,12 +183,12 @@ struct WindowResizer {
 
         log("AX match frame \(frame.debugSummary) -> target \(resizedFrame.debugSummary).")
         guard let finalSize = resolvedSize(
-            for: window,
             originalSize: frame.size,
             targetSize: positioningFrame.size,
             preset: preset,
             visibleArea: targetVisibleArea,
-            windowName: visibleWindow.displayName
+            windowName: visibleWindow.displayName,
+            write: { writeSize($0, for: window) }
         ) else {
             return (.resizeNotApplied(observedFrame: copyFrame(of: window)), window, bestKnownFrame(for: window, windowID: visibleWindow.id, fallback: visibleWindow.frame))
         }
@@ -449,13 +446,16 @@ struct WindowResizer {
         return (error, observedSize)
     }
 
-    private func resolvedSize(
-        for window: AXUIElement,
+    /// Asks for `targetSize` through `write`, correcting toward the exact ratio
+    /// when the app settles on another size. Returns the size the window ended
+    /// up with, or `nil` when the resize did not take.
+    func resolvedSize(
         originalSize: CGSize,
         targetSize: CGSize,
         preset: AspectRatioPreset,
         visibleArea: CGRect?,
-        windowName: String
+        windowName: String,
+        write: (CGSize) -> (error: AXError, observedSize: CGSize?)
     ) -> CGSize? {
         let maxAttempts = 4
         var requestedSize = targetSize
@@ -468,7 +468,7 @@ struct WindowResizer {
                 return nil
             }
 
-            let sizeWrite = writeSize(requestedSize, for: window)
+            let sizeWrite = write(requestedSize)
             guard sizeWrite.error == .success else {
                 if attempt == 0 {
                     log("AX size write failed with error \(sizeWrite.error.rawValue).")
@@ -493,6 +493,12 @@ struct WindowResizer {
                 log("Observed AX size after corrective write: w:\(Int(observedSize.width)) h:\(Int(observedSize.height)).")
             }
 
+            // Checked before the unchanged-size case: a window that was already
+            // at the target has nothing left to change.
+            if sizesMatch(observedSize, targetSize) {
+                return observedSize
+            }
+
             if sizesMatch(observedSize, originalSize) {
                 guard attempt == 0 else {
                     log("AX size write was acknowledged but the size remained unchanged for \(windowName).")
@@ -501,7 +507,7 @@ struct WindowResizer {
 
                 log("AX size write for \(windowName) was acknowledged but unchanged; retrying after a longer delay.")
                 usleep(150_000)
-                let retry = writeSize(requestedSize, for: window)
+                let retry = write(requestedSize)
                 guard retry.error == .success,
                       let retrySize = retry.observedSize,
                       !sizesMatch(retrySize, originalSize)

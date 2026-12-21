@@ -20,9 +20,6 @@ struct DisplayPreview: Equatable {
         )
     }
 
-    /// Width used when there is no window to read the current width from.
-    static let fallbackWidthRatio: CGFloat = 0.5
-
     /// Mirrors the sizing rules in `WindowResizer.performResize`.
     ///
     /// `windowFrame` and `visibleArea` are in Core Graphics coordinates. Pass
@@ -31,32 +28,14 @@ struct DisplayPreview: Equatable {
         windowFrame: CGRect?,
         visibleArea: CGRect,
         preset: AspectRatioPreset,
-        widthRatio: CGFloat?
+        widthRatio: CGFloat
     ) -> DisplayPreview {
-        let referenceFrame = windowFrame ?? visibleArea
-        let resized: CGRect
-
-        if let widthRatio {
-            resized = WindowResizeMath.resizedFrameForWidthRatio(
-                referenceFrame,
-                preset: preset,
-                widthRatio: widthRatio,
-                visibleArea: visibleArea
-            )
-        } else if let windowFrame {
-            resized = WindowResizeMath.resizedFrameFittingVisibleArea(
-                windowFrame,
-                preset: preset,
-                visibleArea: visibleArea
-            )
-        } else {
-            resized = WindowResizeMath.resizedFrameForWidthRatio(
-                referenceFrame,
-                preset: preset,
-                widthRatio: fallbackWidthRatio,
-                visibleArea: visibleArea
-            )
-        }
+        let resized = WindowResizeMath.resizedFrameForWidthRatio(
+            windowFrame ?? visibleArea,
+            preset: preset,
+            widthRatio: widthRatio,
+            visibleArea: visibleArea
+        )
 
         return DisplayPreview(displaySize: visibleArea.size, windowSize: resized.size)
     }

@@ -54,49 +54,18 @@ final class WindowResizeMathTests: XCTestCase {
         XCTAssertEqual(resizedFrame.midY, frame.midY)
     }
 
-    func testResizeFitsVisibleAreaWhenDesiredHeightWouldOverflow() {
+    func testWidthRatioShrinksToFitVisibleAreaHeight() {
         let frame = CGRect(x: 0, y: 38, width: 1470, height: 821)
         let visibleArea = CGRect(x: 0, y: 33, width: 1512, height: 840)
 
-        let resizedFrame = WindowResizeMath.resizedFrameFittingVisibleArea(
+        let resizedFrame = WindowResizeMath.resizedFrameForWidthRatio(
             frame,
             preset: .fourByThree,
+            widthRatio: ScreenWidthRatioPreset.ninetyFive.ratio,
             visibleArea: visibleArea
         )
 
         XCTAssertEqual(resizedFrame, CGRect(x: 175, y: 33, width: 1120, height: 840))
-    }
-
-    func testResizeKeepsRequestedWidthWhenItAlreadyFitsVisibleArea() {
-        let frame = CGRect(x: 100, y: 100, width: 1200, height: 700)
-        let visibleArea = CGRect(x: 0, y: 0, width: 1400, height: 1000)
-
-        let resizedFrame = WindowResizeMath.resizedFrameFittingVisibleArea(
-            frame,
-            preset: .fourByThree,
-            visibleArea: visibleArea
-        )
-
-        XCTAssertEqual(resizedFrame.width, 1200)
-        XCTAssertEqual(resizedFrame.height, 900)
-        XCTAssertEqual(resizedFrame.midX, frame.midX)
-        XCTAssertEqual(resizedFrame.midY, frame.midY)
-    }
-
-    func testPortraitResizeFitsVisibleAreaWhenDesiredHeightWouldOverflow() {
-        let frame = CGRect(x: 100, y: 100, width: 900, height: 900)
-        let visibleArea = CGRect(x: 0, y: 0, width: 1400, height: 1000)
-
-        let resizedFrame = WindowResizeMath.resizedFrameFittingVisibleArea(
-            frame,
-            preset: .nineBySixteen,
-            visibleArea: visibleArea
-        )
-
-        XCTAssertEqual(resizedFrame.width, 562)
-        XCTAssertEqual(resizedFrame.height, 999)
-        XCTAssertEqual(resizedFrame.midX, frame.midX)
-        XCTAssertEqual(resizedFrame.midY, visibleArea.midY, accuracy: 0.5)
     }
 
     func testOffsetToAvoidOverlapLeavesFrameAloneWhenNothingIsPlaced() {

@@ -17,17 +17,6 @@ final class DisplayPreviewTests: XCTestCase {
         XCTAssertEqual(preview.windowFraction.width, 0.5, accuracy: 0.001)
     }
 
-    func testCurrentWidthKeepsWindowWidth() {
-        let preview = DisplayPreview.make(
-            windowFrame: CGRect(x: 100, y: 100, width: 800, height: 300),
-            visibleArea: visibleArea,
-            preset: .fourByThree,
-            widthRatio: nil
-        )
-
-        XCTAssertEqual(preview.windowSize, CGSize(width: 800, height: 600))
-    }
-
     func testTallRatioIsCappedByDisplayHeight() {
         let preview = DisplayPreview.make(
             windowFrame: nil,
@@ -39,17 +28,6 @@ final class DisplayPreviewTests: XCTestCase {
         XCTAssertEqual(preview.windowSize.height, 1000, accuracy: 2)
         XCTAssertEqual(preview.windowFraction.height, 1, accuracy: 0.01)
         XCTAssertLessThan(preview.windowFraction.width, 0.3)
-    }
-
-    func testNoWindowAndCurrentWidthFallsBackToHalfTheDisplay() {
-        let preview = DisplayPreview.make(
-            windowFrame: nil,
-            visibleArea: visibleArea,
-            preset: .sixteenByNine,
-            widthRatio: nil
-        )
-
-        XCTAssertEqual(preview.windowFraction.width, 0.5, accuracy: 0.001)
     }
 
     func testEmptyDisplayYieldsZeroFraction() {

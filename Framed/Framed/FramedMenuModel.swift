@@ -5,15 +5,17 @@ import Foundation
 @MainActor
 final class FramedMenuModel: ObservableObject {
     @Published var selectedPreset: AspectRatioPreset
-    @Published var selectedWidthRatio: ScreenWidthRatioPreset?
+    @Published var selectedWidthRatio: ScreenWidthRatioPreset
     @Published var statusMessage: String
     @Published var hasAccessibilityPermission: Bool
     @Published var visibleWindowGroups: [VisibleWindowGroup]
     @Published var selectedGroupID: VisibleWindowGroup.ID?
+    @Published private(set) var appPreferences: [AppPreference] = []
 
     private let resizer = WindowResizer()
     private let feedbackOverlay = ResizeFeedbackOverlay()
     private let userDefaults: UserDefaults
+    private let preferenceStore: AppPreferenceStore
     private let selectedPresetKey = "selectedAspectRatioPreset"
     private let selectedWidthRatioKey = "selectedScreenWidthRatioPreset"
     private var resetTask: Task<Void, Never>?
@@ -42,19 +44,29 @@ final class FramedMenuModel: ObservableObject {
             windowFrame: windowFrame,
             visibleArea: visibleArea,
             preset: selectedPreset,
-            widthRatio: selectedWidthRatio?.ratio
+            widthRatio: selectedWidthRatio.ratio
         )
     }
 
-    init(userDefaults: UserDefaults = .standard) {
+    /// The saved preference for the selected app, if any.
+    var selectedPreference: AppPreference? {
+        selectedGroup.flatMap(preference(for:))
+    }
+
+    /// Whether the current ratio and size are already saved for the selected app.
+    var isSelectionSaved: Bool {
+        guard let selectedPreference else { return false }
+
+        return selectedPreference.ratioPreset == selectedPreset
+            && selectedPreference.sizePreset == selectedWidthRatio
+    }
+
+    init(userDefaults: UserDefaults = .standard, preferenceStore: AppPreferenceStore? = nil) {
         self.userDefaults = userDefaults
-        let storedPreset = userDefaults.string(forKey: selectedPresetKey)
-            .flatMap(AspectRatioPreset.init(rawValue:))
-        let storedWidthRatio = userDefaults.string(forKey: selectedWidthRatioKey)
-            .flatMap(ScreenWidthRatioPreset.init(rawValue:))
+        self.preferenceStore = preferenceStore ?? AppPreferenceStore()
         let initialWindows = resizer.visibleWindows()
-        self.selectedPreset = storedPreset ?? .default
-        self.selectedWidthRatio = storedWidthRatio
+        self.selectedPreset = .default
+        self.selectedWidthRatio = .default
         self.hasAccessibilityPermission = resizer.accessibilityPermissionGranted()
         self.visibleWindowGroups = VisibleWindowGroup.groups(from: initialWindows)
         self.selectedGroupID = nil
@@ -63,7 +75,9 @@ final class FramedMenuModel: ObservableObject {
         logRuntimeIdentity()
         startPermissionPolling()
         startTrackingFrontmostApp()
+        reloadPreferences()
         selectDefaultGroupIfNeeded()
+        recallSelection()
     }
 
     deinit {
@@ -79,29 +93,84 @@ final class FramedMenuModel: ObservableObject {
         userDefaults.set(preset.rawValue, forKey: selectedPresetKey)
     }
 
-    func selectWidthRatio(_ preset: ScreenWidthRatioPreset?) {
+    func selectWidthRatio(_ preset: ScreenWidthRatioPreset) {
         selectedWidthRatio = preset
+        userDefaults.set(preset.rawValue, forKey: selectedWidthRatioKey)
+    }
 
-        if let preset {
-            userDefaults.set(preset.rawValue, forKey: selectedWidthRatioKey)
-        } else {
-            userDefaults.removeObject(forKey: selectedWidthRatioKey)
+    func preference(for group: VisibleWindowGroup) -> AppPreference? {
+        appPreferences.first { $0.name == group.ownerName }
+    }
+
+    /// Called when the popover opens. Picks up edits other tools made to the
+    /// preferences file.
+    func refreshOnOpen() {
+        let previousPreference = selectedPreference
+        reloadPreferences()
+        refreshVisibleWindows()
+
+        if selectedPreference != previousPreference {
+            recallSelection()
         }
+    }
+
+    func savePreferenceForSelectedGroup() {
+        guard let selectedGroup else { return }
+
+        let preference = AppPreference(
+            name: selectedGroup.ownerName,
+            ratio: selectedPreset,
+            size: selectedWidthRatio,
+            windowSize: displayPreview.windowSize
+        )
+
+        do {
+            appPreferences = try preferenceStore.save(preference)
+            updateStatus(
+                using: "Saved \(preference.ratio) at \(preference.size) for \(preference.name).",
+                resetOnSuccess: true
+            )
+        } catch {
+            reportPreferencesError(error, action: "save")
+        }
+    }
+
+    func forgetPreferenceForSelectedGroup() {
+        guard let selectedGroup else { return }
+
+        do {
+            appPreferences = try preferenceStore.remove(name: selectedGroup.ownerName)
+            updateStatus(using: "Forgot the preference for \(selectedGroup.ownerName).", resetOnSuccess: true)
+        } catch {
+            reportPreferencesError(error, action: "update")
+        }
+    }
+
+    func showPreferencesFile() {
+        NSWorkspace.shared.activateFileViewerSelecting([preferenceStore.fileURL])
     }
 
     func refreshVisibleWindows() {
         let windows = resizer.visibleWindows()
         visibleWindowGroups = VisibleWindowGroup.groups(from: windows)
 
+        let previousGroupID = selectedGroupID
         if let selectedGroupID, !visibleWindowGroups.contains(where: { $0.id == selectedGroupID }) {
             self.selectedGroupID = nil
         }
 
         selectDefaultGroupIfNeeded()
+
+        if selectedGroupID != previousGroupID {
+            recallSelection()
+        }
     }
 
     func selectGroup(_ group: VisibleWindowGroup) {
+        guard selectedGroupID != group.id else { return }
+
         selectedGroupID = group.id
+        recallSelection()
     }
 
     func applyToSelectedGroup() {
@@ -113,7 +182,7 @@ final class FramedMenuModel: ObservableObject {
         let outcomes = resizer.resize(
             group: group.windows,
             to: selectedPreset,
-            widthRatio: selectedWidthRatio?.ratio
+            widthRatio: selectedWidthRatio.ratio
         )
         let results = outcomes.map(\.result)
         let permissionGranted = !results.contains { $0.requiresAccessibilityPermission }
@@ -177,7 +246,7 @@ final class FramedMenuModel: ObservableObject {
         statusMessage = message
         resetTask?.cancel()
 
-        guard resetOnSuccess, message.hasPrefix("Resized") else {
+        guard resetOnSuccess else {
             return
         }
 
@@ -185,6 +254,38 @@ final class FramedMenuModel: ObservableObject {
             try? await Task.sleep(for: .seconds(4))
             statusMessage = Self.idleStatusMessage
         }
+    }
+
+    /// Shows the ratio and size saved for the selected app, or the last ones
+    /// picked by hand when nothing usable is saved.
+    private func recallSelection() {
+        if let ratio = selectedPreference?.ratioPreset, let size = selectedPreference?.sizePreset {
+            selectedPreset = ratio
+            selectedWidthRatio = size
+            return
+        }
+
+        selectedPreset = userDefaults.string(forKey: selectedPresetKey)
+            .flatMap(AspectRatioPreset.init(rawValue:)) ?? .default
+        selectedWidthRatio = userDefaults.string(forKey: selectedWidthRatioKey)
+            .flatMap(ScreenWidthRatioPreset.init(rawValue:)) ?? .default
+    }
+
+    private func reloadPreferences() {
+        do {
+            appPreferences = try preferenceStore.load()
+        } catch {
+            appPreferences = []
+            reportPreferencesError(error, action: "read")
+        }
+    }
+
+    private func reportPreferencesError(_ error: Error, action: String) {
+        FramedDiagnostics.shared.log("Could not \(action) \(preferenceStore.fileURL.path): \(error)")
+        updateStatus(
+            using: "Could not \(action) preferences.yaml. \(error.localizedDescription)",
+            resetOnSuccess: false
+        )
     }
 
     private func selectDefaultGroupIfNeeded() {

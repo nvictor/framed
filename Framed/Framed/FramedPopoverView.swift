@@ -24,10 +24,6 @@ struct FramedPopoverView: View {
 
             section("Window Width") {
                 HStack(spacing: 6) {
-                    WidthChip(title: "Current", isSelected: model.selectedWidthRatio == nil) {
-                        model.selectWidthRatio(nil)
-                    }
-
                     ForEach(ScreenWidthRatioPreset.allCases) { preset in
                         WidthChip(title: preset.title, isSelected: model.selectedWidthRatio == preset) {
                             model.selectWidthRatio(preset)
@@ -47,7 +43,7 @@ struct FramedPopoverView: View {
         .padding(16)
         .frame(width: 320)
         .onAppear {
-            model.refreshVisibleWindows()
+            model.refreshOnOpen()
         }
     }
 
@@ -70,6 +66,18 @@ struct FramedPopoverView: View {
                 Button("Accessibility Settings...") {
                     model.openAccessibilitySettings()
                 }
+
+                Divider()
+
+                Button("Show Preferences File") {
+                    model.showPreferencesFile()
+                }
+                .disabled(model.appPreferences.isEmpty)
+
+                Button(model.selectedGroup.map { "Forget Preference for \($0.ownerName)" } ?? "Forget Preference") {
+                    model.forgetPreferenceForSelectedGroup()
+                }
+                .disabled(model.selectedPreference == nil)
 
                 Divider()
 
@@ -104,7 +112,11 @@ struct FramedPopoverView: View {
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(model.visibleWindowGroups) { group in
-                        GroupRow(group: group, isSelected: model.selectedGroupID == group.id) {
+                        GroupRow(
+                            group: group,
+                            preference: model.preference(for: group),
+                            isSelected: model.selectedGroupID == group.id
+                        ) {
                             model.selectGroup(group)
                         }
                     }
@@ -146,17 +158,26 @@ struct FramedPopoverView: View {
                     .frame(maxWidth: .infinity)
             }
 
-            Button {
-                model.applyToSelectedGroup()
-            } label: {
-                Text(model.selectedGroup.map { "Apply to \($0.ownerName)" } ?? "Apply")
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
+            HStack(spacing: 8) {
+                Button(model.isSelectionSaved ? "Saved" : "Save") {
+                    model.savePreferenceForSelectedGroup()
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.selectedGroup == nil || model.isSelectionSaved)
+                .help("Remember this ratio and size for the selected app")
+
+                Button {
+                    model.applyToSelectedGroup()
+                } label: {
+                    Text(model.selectedGroup.map { "Apply to \($0.ownerName)" } ?? "Apply")
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.selectedGroup == nil)
             }
-            .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            .keyboardShortcut(.defaultAction)
-            .disabled(model.selectedGroup == nil)
         }
     }
 
@@ -337,6 +358,7 @@ private struct DisplayPreviewView: View {
 
 private struct GroupRow: View {
     let group: VisibleWindowGroup
+    let preference: AppPreference?
     let isSelected: Bool
     let action: () -> Void
 
@@ -344,6 +366,10 @@ private struct GroupRow: View {
 
     private var icon: NSImage? {
         group.pid.flatMap { NSRunningApplication(processIdentifier: $0)?.icon }
+    }
+
+    private var preferenceLabel: String? {
+        preference.map { "Saved: \($0.ratio) at \($0.size)" }
     }
 
     var body: some View {
@@ -368,6 +394,13 @@ private struct GroupRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
 
+                if let preferenceLabel {
+                    Image(systemName: "bookmark.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .help(preferenceLabel)
+                }
+
                 Spacer(minLength: 8)
 
                 Text(group.windowCountLabel)
@@ -389,7 +422,7 @@ private struct GroupRow: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .accessibilityLabel("\(group.ownerName), \(group.windowCountLabel)")
+        .accessibilityLabel([group.ownerName, group.windowCountLabel, preferenceLabel].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
