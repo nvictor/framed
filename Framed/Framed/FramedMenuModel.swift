@@ -127,7 +127,7 @@ final class FramedMenuModel: ObservableObject {
         do {
             appPreferences = try preferenceStore.save(preference)
             updateStatus(
-                using: "Saved \(preference.ratio) at \(preference.size) for \(preference.name).",
+                using: "Saved \(preference.ratio) at \(preference.sizeTitle) for \(preference.name).",
                 resetOnSuccess: true
             )
         } catch {

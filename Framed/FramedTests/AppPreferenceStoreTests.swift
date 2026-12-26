@@ -78,6 +78,7 @@ final class AppPreferenceStoreTests: XCTestCase {
         XCTAssertEqual(tv.ratio, "21:9")
         XCTAssertNil(tv.ratioPreset)
         XCTAssertNil(tv.sizePreset)
+        XCTAssertEqual(tv.sizeTitle, "80%")
     }
 
     func testUnreadableFilesAreNeverOverwritten() throws {

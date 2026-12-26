@@ -20,6 +20,9 @@ struct AppPreference: Codable, Equatable {
 
     /// `nil` when another tool wrote a size Framed does not offer.
     var sizePreset: ScreenWidthRatioPreset? { ScreenWidthRatioPreset(rawValue: size) }
+
+    /// Shirt size, or the raw value when Framed does not offer the size.
+    var sizeTitle: String { sizePreset?.title ?? size }
 }
 
 extension AppPreference {

@@ -31,7 +31,7 @@ apps:
 | `apps` | list | yes | One entry per app. May be empty. |
 | `name` | string | yes | App name as macOS reports it for the app's windows (`kCGWindowOwnerName`). Unique and case-sensitive. |
 | `ratio` | string | yes | Width to height. Framed supports `16:9`, `9:16`, `4:3`, `3:4`, and `1:1`. |
-| `size` | string | yes | Window width as a share of the display's usable width. Framed supports `50%`, `61.8%`, `75%`, and `95%`. |
+| `size` | string | yes | Window width as a share of the display's usable width. Framed supports `50%`, `61.8%`, `75%`, and `95%`, shown in the app as S, M, L, and XL. |
 | `width` | integer | no | Window width in points when the preference was saved. |
 | `height` | integer | no | Window height in points when the preference was saved. |
 

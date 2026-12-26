@@ -25,7 +25,7 @@ struct FramedPopoverView: View {
             section("Window Width") {
                 HStack(spacing: 6) {
                     ForEach(ScreenWidthRatioPreset.allCases) { preset in
-                        WidthChip(title: preset.title, isSelected: model.selectedWidthRatio == preset) {
+                        WidthChip(preset: preset, isSelected: model.selectedWidthRatio == preset) {
                             model.selectWidthRatio(preset)
                         }
                     }
@@ -243,7 +243,7 @@ private struct AspectRatioTile: View {
 // MARK: - Width
 
 private struct WidthChip: View {
-    let title: String
+    let preset: ScreenWidthRatioPreset
     let isSelected: Bool
     let action: () -> Void
 
@@ -251,9 +251,8 @@ private struct WidthChip: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title)
+            Text(preset.title)
                 .font(.callout)
-                .monospacedDigit()
                 .foregroundStyle(isSelected ? Color.white : Color.primary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 5)
@@ -269,7 +268,8 @@ private struct WidthChip: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .accessibilityLabel("Width \(title)")
+        .help(preset.detail)
+        .accessibilityLabel("Width \(preset.title), \(preset.detail)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -369,7 +369,7 @@ private struct GroupRow: View {
     }
 
     private var preferenceLabel: String? {
-        preference.map { "Saved: \($0.ratio) at \($0.size)" }
+        preference.map { "Saved: \($0.ratio) at \($0.sizeTitle)" }
     }
 
     var body: some View {
